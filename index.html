@@ -1,262 +1,290 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Мой плеер с Яндекс.Диска</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мой плеер</title>
 <style>
-  :root {
-    --bg: #12141a;
-    --card: #1c1f29;
-    --accent: #7c5cff;
-    --accent2: #4cd6c4;
-    --text: #eef0f6;
-    --muted: #8b90a3;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: "Segoe UI", system-ui, sans-serif;
-    min-height: 100vh;
-    padding: 24px 16px 140px; /* нижний отступ, чтобы плеер не перекрывал список */
-  }
-  .wrap { max-width: 720px; margin: 0 auto; }
-  h1 { font-size: 22px; margin-bottom: 4px; }
-  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
-
-  /* вкладки */
-  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-  .tabs button {
-    background: var(--card); color: var(--muted); border: none;
-    padding: 8px 16px; border-radius: 20px; cursor: pointer; font-size: 14px;
-  }
-  .tabs button.active { background: var(--accent); color: #fff; }
-
-  /* список треков */
-  .track {
-    display: flex; align-items: center; gap: 12px;
-    background: var(--card); border-radius: 12px;
-    padding: 10px 14px; margin-bottom: 8px; cursor: pointer;
-    transition: background .15s;
-  }
-  .track:hover { background: #262a38; }
-  .track.playing { background: var(--accent); }
-  .track .num { color: var(--muted); width: 22px; text-align: center; font-size: 13px; }
-  .track.playing .num, .track.playing .name, .track.playing .dur { color: #fff; }
-  .track .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .track .dur { color: var(--muted); font-size: 13px; }
-  .track .fav { background: none; border: none; cursor: pointer; font-size: 18px; color: var(--muted); }
-  .track .fav.on { color: #ff5c8a; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
-  .err { background: #3a1d2a; color: #ff9db8; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; }
-
-  /* нижний плеер */
-  .player {
-    position: fixed; left: 0; right: 0; bottom: 0;
-    background: #171a23; border-top: 1px solid #2a2e3d;
-    padding: 10px 16px 14px;
-  }
-  .player .inner { max-width: 720px; margin: 0 auto; }
-  .prow { display: flex; align-items: center; gap: 14px; }
-  .pinfo { flex: 1; min-width: 0; }
-  .pinfo .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pinfo .d { font-size: 12px; color: var(--muted); }
-  .ctrls { display: flex; gap: 6px; }
-  .ctrls button {
-    background: none; border: none; color: var(--text);
-    font-size: 20px; cursor: pointer; padding: 6px 10px; border-radius: 8px;
-  }
-  .ctrls button:hover { background: #262a38; }
-  .ctrls .play { background: var(--accent); color: #fff; }
-  .bar {
-    display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11px; color: var(--muted);
-  }
-  .bar input[type=range] { flex: 1; accent-color: var(--accent2); }
-  .vol { width: 90px; accent-color: var(--accent); }
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#0f1115; color:#e8e8ea; min-height:100vh; padding-bottom:110px; }
+  .wrap { max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:8px 0 2px; }
+  .sub { color:#8a8f98; font-size:13px; margin-bottom:14px; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tab { flex:1; padding:10px; border:1px solid #2a2f3a; background:#161a22; color:#cfd3da; border-radius:10px; font-size:14px; cursor:pointer; }
+  .tab.active { background:#2b4c8c; border-color:#3b62b8; color:#fff; }
+  .hint { font-size:13px; color:#8a8f98; min-height:18px; margin:6px 0 10px; }
+  .hint.err { color:#ff7a7a; }
+  ul.tracks { list-style:none; margin:0; padding:0; }
+  li.track { display:flex; align-items:center; gap:10px; padding:11px 12px; border-radius:10px; cursor:pointer; border:1px solid transparent; }
+  li.track:hover { background:#1a1f29; }
+  li.track.active { background:#1c2740; border-color:#2b4c8c; }
+  .tname { flex:1; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .heart { background:none; border:none; font-size:18px; cursor:pointer; color:#555c68; padding:4px 6px; }
+  .heart.fav { color:#ff5470; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:rgba(20,25,34,.93); backdrop-filter:blur(10px); border-top:1px solid #262c38; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .bar-in { max-width:640px; margin:0 auto; }
+  .title { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; }
+  .controls { display:flex; align-items:center; gap:6px; }
+  .btn { background:none; border:none; color:#e8e8ea; font-size:20px; cursor:pointer; padding:6px; }
+  .btn.play { font-size:26px; }
+  input[type=range] { flex:1; accent-color:#4f7cff; min-width:40px; }
+  .time { font-size:12px; color:#8a8f98; min-width:38px; text-align:center; }
+  .vol { width:70px; flex:0 0 auto; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🎵 Мой плеер</h1>
+  <h1>Мой плеер</h1>
   <div class="sub">музыка с Яндекс.Диска · нажмите на трек, чтобы играть</div>
-
   <div class="tabs">
-    <button id="tabAll" class="active">Все треки</button>
-    <button id="tabFav">♥ Любимое</button>
+    <button class="tab active" id="tabAll">Все треки</button>
+    <button class="tab" id="tabFav">Любимое</button>
   </div>
-
-  <div id="err"></div>
-  <div id="list"><div class="empty">Загружаю список треков…</div></div>
+  <div class="hint" id="hint">Загружаю список треков…</div>
+  <ul class="tracks" id="list"></ul>
 </div>
 
-<div class="player" id="player" style="display:none">
-  <div class="inner">
-    <div class="prow">
-      <div class="pinfo">
-        <div class="t" id="pTitle">—</div>
-        <div class="d" id="pDur"></div>
-      </div>
-      <div class="ctrls">
-        <button id="btnPrev" title="Предыдущий">⏮</button>
-        <button id="btnPlay" class="play" title="Играть/пауза">▶</button>
-        <button id="btnNext" title="Следующий">⏭</button>
-        <button id="btnFav" title="В избранное">♡</button>
-      </div>
-    </div>
-    <div class="bar">
-      <span id="cur">0:00</span>
-      <input type="range" id="seek" value="0" min="0" max="1000">
-      <span id="total">0:00</span>
-      <input type="range" class="vol" id="vol" value="100" min="0" max="100" title="Громкость">
+<div class="bar">
+  <div class="bar-in">
+    <div class="title" id="nowTitle">—</div>
+    <div class="controls">
+      <button class="btn" id="btnPrev" title="Предыдущий">&#9198;</button>
+      <button class="btn play" id="btnPlay" title="Играть/пауза">&#9654;</button>
+      <button class="btn" id="btnNext" title="Следующий">&#9197;</button>
+      <button class="btn heart" id="btnFav" title="В любимое">&#9825;</button>
+      <span class="time" id="cur">0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <span class="time" id="dur">0:00</span>
+      <input type="range" id="vol" class="vol" min="0" max="100" value="100" title="Громкость">
     </div>
   </div>
 </div>
 
-<audio id="audio"></audio>
+<audio id="audio" preload="none"></audio>
 
 <script>
-// ================= НАСТРОЙКИ =================
-// Публичная ссылка на папку Яндекс.Диска с музыкой
 const PUBLIC_URL = "https://disk.yandex.ru/d/5YBRtiYdX2_ovw";
-// =============================================
+const SILENT = "data:audio/wav;base64,UklGRjQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YRAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const AUDIO_RE = /\.(mp3|m4a|aac|wav|flac|opus|oga|wma)$/i;
 
-const API = "https://cloud-api.yandex.net/v1/disk/public/resources";
-let tracks = [];        // {name, path, href}
-let current = -1;       // индекс играющего трека
-let view = "all";       // all | fav
-let favs = JSON.parse(localStorage.getItem("yadisk_favs") || "[]");
+const audio = document.getElementById('audio');
+const listEl = document.getElementById('list');
+const hint = document.getElementById('hint');
+const nowTitle = document.getElementById('nowTitle');
+const btnPlay = document.getElementById('btnPlay');
+const btnPrev = document.getElementById('btnPrev');
+const btnNext = document.getElementById('btnNext');
+const btnFav  = document.getElementById('btnFav');
+const seek = document.getElementById('seek');
+const cur = document.getElementById('cur');
+const dur = document.getElementById('dur');
+const vol = document.getElementById('vol');
+const tabAll = document.getElementById('tabAll');
+const tabFav = document.getElementById('tabFav');
 
-const audio = document.getElementById("audio");
-const $ = id => document.getElementById(id);
+let tracks = [];   // все аудиофайлы
+let shown = [];    // индексы треков, видимых в текущей вкладке
+let current = -1;  // индекс играющего трека
+let favTab = false;
+let unlocked = false;
+let seeking = false;
+let favs = new Set(JSON.parse(localStorage.getItem('favs') || '[]'));
 
-// --- Загрузка списка файлов из публичной папки ---
-async function loadList() {
-  let items = [], offset = 0;
-  try {
-    while (true) {
-      const url = API + "?public_key=" + encodeURIComponent(PUBLIC_URL)
-        + "&limit=200&offset=" + offset + "&sort=name";
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      const emb = data._embedded || {};
-      items.push(...(emb.items || []));
-      if (items.length >= (emb.total || 0) || (emb.items || []).length === 0) break;
-      offset += 200;
+const hrefCache = new Map(); // path -> {href, t}
+
+function saveFavs(){ localStorage.setItem('favs', JSON.stringify(Array.from(favs))); }
+function fmt(t){ if(!isFinite(t)||t<0) t=0; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
+function setHint(msg, err){ hint.textContent = msg; hint.classList.toggle('err', !!err); }
+function isRealSrc(){ return !!audio.src && !audio.src.startsWith('data:'); }
+
+/* ---------- Разблокировка звука на iOS ---------- */
+function unlock(){
+  if(unlocked) return Promise.resolve();
+  audio.muted = true;
+  audio.src = SILENT;
+  const p = audio.play();
+  if(!p) return Promise.resolve();
+  return p.then(function(){
+    audio.pause(); audio.currentTime = 0; audio.muted = false; unlocked = true;
+  }).catch(function(){ audio.muted = false; });
+}
+['touchend','mousedown','keydown'].forEach(function(ev){
+  document.addEventListener(ev, unlock, {passive:true});
+});
+
+/* ---------- Список треков с Диска ---------- */
+async function loadTracks(){
+  try{
+    const items = [];
+    let offset = 0;
+    while(true){
+      const url = 'https://cloud-api.yandex.net/v1/disk/public/resources?public_key='
+        + encodeURIComponent(PUBLIC_URL) + '&limit=200&offset=' + offset;
+      const r = await fetch(url);
+      if(!r.ok) throw new Error('сервер вернул ' + r.status);
+      const d = await r.json();
+      const emb = d._embedded;
+      if(!emb || !emb.items) throw new Error('неожиданный ответ Диска');
+      items.push.apply(items, emb.items);
+      if(emb.items.length < emb.limit || offset > 5000) break;
+      offset += emb.limit;
     }
-  } catch (e) {
-    showErr("Не удалось получить список файлов: " + e.message +
-      ". Проверьте, что ссылка публичная и папка доступна.");
-    return;
-  }
-  // берём только аудиофайлы
-  tracks = items
-    .filter(it => /\.(mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i.test(it.name))
-    .map(it => ({ name: it.name, path: it.path, href: it.file }));
-
-  render();
-}
-
-// --- Отрисовка списка ---
-function render() {
-  const list = $("list");
-  const shown = view === "all" ? tracks : tracks.filter(t => favs.includes(t.path));
-  if (!tracks.length) { list.innerHTML = '<div class="empty">В папке не нашлось аудиофайлов</div>'; return; }
-  if (!shown.length) { list.innerHTML = '<div class="empty">Пока пусто — добавьте треки сердечком ♡</div>'; return; }
-  list.innerHTML = shown.map(t => {
-    const i = tracks.indexOf(t);
-    return '<div class="track ' + (i === current ? "playing" : "") + '" data-i="' + i + '">' +
-      '<span class="num">' + (i === current ? "♪" : (i + 1)) + '</span>' +
-      '<span class="name">' + esc(t.name) + '</span>' +
-      '<button class="fav ' + (favs.includes(t.path) ? "on" : "") + '" data-i="' + i + '" title="Любимое">' +
-        (favs.includes(t.path) ? "♥" : "♡") + '</button></div>';
-  }).join("");
-}
-
-function showErr(msg) { $("err").innerHTML = '<div class="err">' + esc(msg) + '</div>'; }
-function esc(s) { return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
-
-// --- Клик по списку (делегирование) ---
-$("list").addEventListener("click", e => {
-  const favBtn = e.target.closest(".fav");
-  if (favBtn) {
-    const i = +favBtn.dataset.i, p = tracks[i].path;
-    favs.includes(p) ? favs = favs.filter(x => x !== p) : favs.push(p);
-    localStorage.setItem("yadisk_favs", JSON.stringify(favs));
+    tracks = items
+      .filter(function(i){ return i.type === 'file' && AUDIO_RE.test(i.name); })
+      .sort(function(a,b){ return a.name.localeCompare(b.name,'ru'); });
+    if(!tracks.length){ setHint('В папке нет аудиофайлов'); return; }
+    setHint('Найдено треков: ' + tracks.length);
     render();
-    if (i === current) syncFavBtn();
-    return;
+  }catch(e){
+    setHint('Не удалось загрузить список: ' + (e.message||e) + '. Если папка не публичная — откройте к ней доступ по ссылке.', true);
   }
-  const row = e.target.closest(".track");
-  if (row) playTrack(+row.dataset.i);
-});
+}
 
-// --- Проигрывание ---
-function playTrack(i) {
-  if (i < 0 || i >= tracks.length) return;
+async function getHref(item){
+  const cached = hrefCache.get(item.path);
+  if(cached && Date.now() - cached.t < 3600000) return cached.href;
+  const url = 'https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='
+    + encodeURIComponent(PUBLIC_URL) + '&path=' + encodeURIComponent(item.path);
+  const r = await fetch(url);
+  if(!r.ok) throw new Error('не удалось получить ссылку (' + r.status + ')');
+  const d = await r.json();
+  if(!d.href) throw new Error('Диск не вернул ссылку');
+  hrefCache.set(item.path, {href: d.href, t: Date.now()});
+  return d.href;
+}
+
+/* ---------- Отрисовка ---------- */
+function render(){
+  listEl.innerHTML = '';
+  shown = [];
+  tracks.forEach(function(t, i){
+    if(favTab && !favs.has(t.name)) return;
+    shown.push(i);
+    const li = document.createElement('li');
+    li.className = 'track' + (i === current ? ' active' : '');
+    const span = document.createElement('span');
+    span.className = 'tname';
+    span.textContent = (i === current ? '▶ ' : '') + t.name;
+    const heart = document.createElement('button');
+    heart.className = 'heart' + (favs.has(t.name) ? ' fav' : '');
+    heart.textContent = favs.has(t.name) ? '\u2665' : '\u2661';
+    heart.addEventListener('click', function(e){ e.stopPropagation(); toggleFav(t.name); });
+    li.appendChild(span);
+    li.appendChild(heart);
+    li.addEventListener('click', function(){ playTrack(i); });
+    listEl.appendChild(li);
+  });
+  if(favTab && !shown.length){
+    const li = document.createElement('li');
+    li.className = 'track'; li.style.cursor = 'default';
+    const span = document.createElement('span');
+    span.className = 'tname'; span.style.color = '#8a8f98';
+    span.textContent = 'Пока пусто — жмите сердечко у трека';
+    li.appendChild(span); listEl.appendChild(li);
+  }
+}
+
+function toggleFav(name){
+  if(favs.has(name)) favs.delete(name); else favs.add(name);
+  saveFavs(); render(); updateBar();
+}
+
+function updateBar(){
+  const t = tracks[current];
+  btnFav.textContent = (t && favs.has(t.name)) ? '\u2665' : '\u2661';
+}
+
+/* ---------- Проигрывание ---------- */
+async function playTrack(i){
+  const t = tracks[i];
+  if(!t) return;
   current = i;
-  audio.src = tracks[i].href;   // прямая ссылка из API Диска
-  audio.play().catch(() => showErr("Браузер заблокировал автозапуск — нажмите ▶ ещё раз"));
-  $("player").style.display = "block";
-  $("pTitle").textContent = tracks[i].name.replace(/\.[^.]+$/, "");
-  syncFavBtn();
-  render();
-}
-function syncFavBtn() {
-  if (current < 0) return;
-  const on = favs.includes(tracks[current].path);
-  $("btnFav").textContent = on ? "♥" : "♡";
-}
-
-$("btnPlay").onclick = () => audio.paused ? audio.play() : audio.pause();
-$("btnNext").onclick = () => playTrack(nextIdx(1));
-$("btnPrev").onclick = () => playTrack(nextIdx(-1));
-$("btnFav").onclick = () => {
-  if (current < 0) return;
-  const p = tracks[current].path;
-  favs.includes(p) ? favs = favs.filter(x => x !== p) : favs.push(p);
-  localStorage.setItem("yadisk_favs", JSON.stringify(favs));
-  syncFavBtn(); render();
-};
-function nextIdx(dir) {
-  if (!tracks.length) return -1;
-  const favIdx = view === "fav"
-    ? tracks.map((t,i)=>i).filter(i => favs.includes(tracks[i].path))
-    : null;
-  if (favIdx) {
-    const pos = favIdx.indexOf(current);
-    return favIdx[(pos + dir + favIdx.length) % favIdx.length] ?? 0;
+  render(); updateBar();
+  nowTitle.textContent = '\u266a ' + t.name;
+  setHint('Получаю ссылку…');
+  try{
+    const hrefP = getHref(t);
+    await unlock();
+    const href = await hrefP;
+    audio.muted = false;
+    audio.src = href;
+    await audio.play();
+    setHint('');
+  }catch(e){
+    if(e && e.name === 'NotAllowedError'){
+      setHint('Браузер заблокировал автозапуск — нажмите ▶ ещё раз', true);
+    } else {
+      setHint('Не удалось играть: ' + (e.message || e), true);
+    }
   }
-  return (current + dir + tracks.length) % tracks.length;
 }
-audio.addEventListener("ended", () => playTrack(nextIdx(1)));
-audio.addEventListener("pause", () => $("btnPlay").textContent = "▶");
-audio.addEventListener("play",  () => $("btnPlay").textContent = "⏸");
 
-// --- Прогресс и громкость ---
-function fmt(s) {
-  if (!isFinite(s)) return "0:00";
-  s = Math.floor(s);
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+function step(dir){
+  if(!shown.length) return;
+  const pos = shown.indexOf(current);
+  const next = (pos === -1) ? shown[0] : shown[(pos + dir + shown.length) % shown.length];
+  playTrack(next);
 }
-audio.addEventListener("timeupdate", () => {
-  $("cur").textContent = fmt(audio.currentTime);
-  $("total").textContent = fmt(audio.duration);
-  if (audio.duration) $("seek").value = Math.round(audio.currentTime / audio.duration * 1000);
-});
-audio.addEventListener("loadedmetadata", () => {
-  const d = fmt(audio.duration);
-  $("pDur").textContent = d !== "0:00" ? d : "";
-});
-$("seek").oninput = e => { if (audio.duration) audio.currentTime = e.target.value / 1000 * audio.duration; };
-$("vol").oninput = e => audio.volume = e.target.value / 100;
 
-// --- Вкладки ---
-$("tabAll").onclick = () => { view = "all"; $("tabAll").classList.add("active"); $("tabFav").classList.remove("active"); render(); };
-$("tabFav").onclick = () => { view = "fav";  $("tabFav").classList.add("active"); $("tabAll").classList.remove("active"); render(); };
+btnPlay.addEventListener('click', async function(){
+  if(current < 0){ if(shown.length) playTrack(shown[0]); return; }
+  if(!audio.paused){ audio.pause(); return; }
+  if(isRealSrc()){
+    try{ await audio.play(); }
+    catch(e){ setHint('Нажмите \u25b6 ещё раз', true); }
+  } else {
+    playTrack(current);
+  }
+});
+btnPrev.addEventListener('click', function(){ step(-1); });
+btnNext.addEventListener('click', function(){ step(1); });
+btnFav.addEventListener('click', function(){
+  const t = tracks[current];
+  if(t) toggleFav(t.name);
+});
+audio.addEventListener('ended', function(){ step(1); });
+audio.addEventListener('error', function(){
+  if(isRealSrc()) setHint('Файл не воспроизводится — возможно, формат не поддерживается этим браузером', true);
+});
 
-loadList();
+/* ---------- Полоса прогресса и громкость ---------- */
+audio.addEventListener('timeupdate', function(){
+  if(seeking) return;
+  if(isFinite(audio.duration) && audio.duration > 0){
+    seek.value = Math.round(audio.currentTime / audio.duration * 1000);
+  }
+  cur.textContent = fmt(audio.currentTime);
+  dur.textContent = fmt(audio.duration);
+});
+seek.addEventListener('input', function(){
+  seeking = true;
+  cur.textContent = fmt(seek.value / 1000 * (audio.duration || 0));
+});
+seek.addEventListener('change', function(){
+  if(isFinite(audio.duration) && audio.duration > 0){
+    audio.currentTime = seek.value / 1000 * audio.duration;
+  }
+  seeking = false;
+});
+vol.addEventListener('input', function(){
+  try{ audio.volume = vol.value / 100; }catch(e){}
+});
+
+/* ---------- Вкладки ---------- */
+tabAll.addEventListener('click', function(){
+  favTab = false;
+  tabAll.classList.add('active'); tabFav.classList.remove('active');
+  render();
+});
+tabFav.addEventListener('click', function(){
+  favTab = true;
+  tabFav.classList.add('active'); tabAll.classList.remove('active');
+  render();
+});
+
+loadTracks();
 </script>
 </body>
 </html>
