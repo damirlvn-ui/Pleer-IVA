@@ -199,6 +199,19 @@ function updateBar(){
 }
 
 /* ---------- Проигрывание ---------- */
+let blobUrl = null;
+async function setSrcFromHref(href){
+  if(blobUrl){ URL.revokeObjectURL(blobUrl); blobUrl = null; }
+  try{
+    const r = await fetch(href);
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    blobUrl = URL.createObjectURL(await r.blob());
+    audio.src = blobUrl;
+  }catch(e){
+    audio.src = href;
+  }
+}
+
 async function playTrack(i){
   const t = tracks[i];
   if(!t) return;
@@ -211,7 +224,8 @@ async function playTrack(i){
     await unlock();
     const href = await hrefP;
     audio.muted = false;
-    audio.src = href;
+    setHint('Скачиваю трек…');
+    await setSrcFromHref(href);
     await audio.play();
     setHint('');
   }catch(e){
@@ -248,7 +262,7 @@ btnFav.addEventListener('click', function(){
 });
 audio.addEventListener('ended', function(){ step(1); });
 audio.addEventListener('error', function(){
-  if(isRealSrc()) setHint('Файл не воспроизводится — возможно, формат не поддерживается этим браузером', true);
+  if(isRealSrc()) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
 });
 
 /* ---------- Полоса прогресса и громкость ---------- */
