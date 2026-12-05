@@ -5,7 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:,">
-<title>Мой плеер</title>
+<title>Мой беговая дорожка</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -95,17 +95,20 @@ let favTab = false;
 let unlocked = false;
 let seeking = false;
 let playToken = 0;
+let blobUrlToRevoke = null;
+let playedOk = false;
 let favs = new Set(JSON.parse(localStorage.getItem('favs') || '[]'));
 
 const hrefCache = new Map();
-const blobCache = new Map(); // последние 4 трека в памяти
+const blobCache = new Map();
 
 function saveFavs(){ localStorage.setItem('favs', JSON.stringify(Array.from(favs))); }
 function fmt(t){ if(!isFinite(t)||t<0) t=0; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
 function setHint(msg, err){ hint.textContent = msg; hint.classList.toggle('err', !!err); }
 function isRealSrc(){ return !!audio.src && !audio.src.startsWith('data:'); }
 
-/* Все запросы к Диску идут БЕЗ Referer — иначе Яндекс отдаёт 403 (защита от хотлинка). */
+/* ВАЖНО: Яндекс Диск отдаёт 403 на запросы с чужим Referer (защита от хотлинка).
+   Поэтому все обращения к Диску — без Referer: no-referrer и в meta, и в fetch. */
 const FETCH_OPTS = { referrerPolicy: 'no-referrer' };
 
 /* ---------- Разблокировка звука на iOS ---------- */
@@ -116,7 +119,7 @@ function unlock(){
   if(!p) { unlocked = true; return Promise.resolve(); }
   return p.then(function(){
     audio.pause(); audio.currentTime = 0; unlocked = true;
-  }).catch(function(){ /* не приняли жест — попробуем при следующем касании */ });
+  }).catch(function(){ /* попробуем при следующем касании */ });
 }
 ['touchend','click','keydown'].forEach(function(ev){
   document.addEventListener(ev, unlock, {passive:true});
@@ -204,9 +207,19 @@ function updateBar(){
   btnFav.textContent = (t && favs.has(t.name)) ? '\u2665' : '\u2661';
 }
 
-/* ---------- Проигрывание ---------- */
+/* ---------- Проигрывание: поток → поток без CORS → blob ---------- */
+function cleanupBlob(){
+  if(blobUrlToRevoke){
+    try{ URL.revokeObjectURL(blobUrlToRevoke); }catch(e){}
+    blobUrlToRevoke = null;
+  }
+}
+
 function rememberBlob(path, url){
-  if(blobCache.has(path)) return;
+  if(blobCache.has(path)){
+    const old = blobCache.get(path);
+    if(old !== url){ try{ URL.revokeObjectURL(old); }catch(e){} blobCache.delete(path); }
+  }
   blobCache.set(path, url);
   while(blobCache.size > 4){
     const oldest = blobCache.keys().next().value;
@@ -216,33 +229,46 @@ function rememberBlob(path, url){
   }
 }
 
-async function setSrcFromBlob(item, onProgress){
+function setDirect(href, useCors){
+  cleanupBlob();
+  try{ audio.crossOrigin = useCors ? 'anonymous' : null; }catch(e){}
+  audio.src = href;
+  audio.load();
+}
+
+async function setBlob(item, href){
   const cached = blobCache.get(item.path);
-  if(cached){ audio.src = cached; return; }
-  const href = await getHref(item);
+  if(cached){
+    cleanupBlob(); blobUrlToRevoke = null;
+    audio.crossOrigin = null;
+    audio.src = cached; audio.load();
+    return;
+  }
   const r = await fetch(href, FETCH_OPTS);
   if(!r.ok) throw new Error('HTTP ' + r.status);
   const type = r.headers.get('content-type') || 'audio/mpeg';
   const total = Number(r.headers.get('content-length')) || 0;
   const reader = r.body ? r.body.getReader() : null;
+  let blobUrl;
   if(!reader){
-    const blobUrl = URL.createObjectURL(await r.blob());
-    rememberBlob(item.path, blobUrl);
-    audio.src = blobUrl;
-    return;
+    blobUrl = URL.createObjectURL(await r.blob());
+  } else {
+    const chunks = [];
+    let loaded = 0;
+    while(true){
+      const part = await reader.read();
+      if(part.done) break;
+      chunks.push(part.value);
+      loaded += part.value.length;
+      if(total) setHint('Скачиваю трек… ' + Math.round(loaded/total*100) + '%');
+    }
+    blobUrl = URL.createObjectURL(new Blob(chunks, {type: type}));
   }
-  const chunks = [];
-  let loaded = 0;
-  while(true){
-    const part = await reader.read();
-    if(part.done) break;
-    chunks.push(part.value);
-    loaded += part.value.length;
-    if(total) onProgress(loaded, total);
-  }
-  const blobUrl = URL.createObjectURL(new Blob(chunks, {type: type}));
   rememberBlob(item.path, blobUrl);
+  blobUrlToRevoke = null; /* ссылка живёт в кэше */
+  audio.crossOrigin = null;
   audio.src = blobUrl;
+  audio.load();
 }
 
 async function playTrack(i){
@@ -250,25 +276,42 @@ async function playTrack(i){
   if(!t) return;
   const myToken = ++playToken;
   current = i;
+  playedOk = false;
   render(); updateBar();
   nowTitle.textContent = '\u266a ' + t.name;
   await unlock();
   if(myToken !== playToken) return;
+  let href;
   try{
-    setHint('Скачиваю трек…');
-    await setSrcFromBlob(t, function(loaded, total){
-      setHint('Скачиваю трек… ' + Math.round(loaded/total*100) + '%');
-    });
-    if(myToken !== playToken) return;
-    await audio.play();
-    setHint('');
+    setHint('Получаю ссылку с Диска…');
+    href = await getHref(t);
   }catch(e){
+    setHint('Не удалось получить ссылку: ' + (e.message || e), true);
+    return;
+  }
+  if(myToken !== playToken) return;
+  const strategies = [
+    {label: 'Подключаю трек…',  run: function(){ setDirect(href, true); } },
+    {label: 'Подключаю трек (запасной способ)…', run: function(){ setDirect(href, false); } },
+    {label: 'Скачиваю трек…', run: function(){ return setBlob(t, href); } }
+  ];
+  let lastErr = null;
+  for(let s = 0; s < strategies.length; s++){
     if(myToken !== playToken) return;
-    if(e && e.name === 'NotAllowedError'){
-      setHint('Браузер заблокировал автозапуск — нажмите ▶ ещё раз', true);
-    } else {
-      setHint('Не удалось играть: ' + (e.message || e), true);
+    setHint(strategies[s].label);
+    try{
+      const res = strategies[s].run();
+      if(res && res.then) await res;
+      if(myToken !== playToken) return;
+      await audio.play();
+      setHint('');
+      return; /* получилось */
+    }catch(e){
+      lastErr = e;
     }
+  }
+  if(myToken === playToken){
+    setHint('Не удалось играть: ' + (lastErr && lastErr.message ? lastErr.message : 'ошибка') + '. Попробуйте ещё раз или другой трек.', true);
   }
 }
 
@@ -296,8 +339,29 @@ btnFav.addEventListener('click', function(){
   if(t) toggleFav(t.name);
 });
 audio.addEventListener('ended', function(){ step(1); });
-audio.addEventListener('error', function(){
-  if(isRealSrc()) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
+
+/* Ссылка на Диске живёт ~час: если оборвалась посреди трека — обновим и продолжим с того же места */
+let retried = false;
+audio.addEventListener('playing', function(){ if(isRealSrc()) playedOk = true; });
+audio.addEventListener('error', async function(){
+  if(!playedOk) return; /* ещё не играл — ошибки уже обрабатывает цепочка способов */
+  if(!isRealSrc() || audio.src.startsWith('blob:')) return;
+  if(retried || current < 0) return;
+  retried = true;
+  const pos = audio.currentTime || 0;
+  try{
+    hrefCache.delete(tracks[current].path);
+    playedOk = false;
+    const href = await getHref(tracks[current]);
+    setDirect(href, true);
+    if(pos > 1){
+      audio.addEventListener('loadedmetadata', function(){
+        try{ audio.currentTime = pos; }catch(e){}
+        audio.play().catch(function(){});
+      }, {once: true});
+    }
+    setHint('Обновил ссылку, продолжаем');
+  }catch(e){ /* тихо */ }
 });
 
 /* ---------- Полоса прогресса и громкость ---------- */
