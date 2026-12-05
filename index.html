@@ -32,6 +32,7 @@
   input[type=range] { flex:1; accent-color:#4f7cff; min-width:40px; }
   .time { font-size:12px; color:#8a8f98; min-width:38px; text-align:center; }
   .vol { width:70px; flex:0 0 auto; }
+  canvas#wave { display:block; width:100%; height:26px; margin-bottom:4px; }
 </style>
 </head>
 <body>
@@ -48,6 +49,7 @@
 
 <div class="bar">
   <div class="bar-in">
+    <canvas id="wave"></canvas>
     <div class="title" id="nowTitle">—</div>
     <div class="controls">
       <button class="btn" id="btnPrev" title="Предыдущий">&#9198;</button>
@@ -283,6 +285,45 @@ tabFav.addEventListener('click', function(){
   tabFav.classList.add('active'); tabAll.classList.remove('active');
   render();
 });
+
+/* ---------- Волна ---------- */
+const wave = document.getElementById('wave');
+const wctx = wave.getContext('2d');
+const BARS = 48;
+const bars = [];
+for(let i=0;i<BARS;i++) bars.push({a:0, ph:Math.random()*6.28, sp:0.6+Math.random()*1.4});
+let waveOn = false;
+function sizeWave(){
+  const dpr = window.devicePixelRatio || 1;
+  wave.width = wave.clientWidth * dpr;
+  wave.height = 26 * dpr;
+}
+sizeWave();
+window.addEventListener('resize', sizeWave);
+audio.addEventListener('play',  function(){ waveOn = true; });
+audio.addEventListener('pause', function(){ waveOn = false; });
+audio.addEventListener('ended', function(){ waveOn = false; });
+(function drawWave(){
+  requestAnimationFrame(drawWave);
+  const W = wave.width, H = wave.height;
+  if(!W || !H) return;
+  wctx.clearRect(0,0,W,H);
+  const grad = wctx.createLinearGradient(0,0,W,0);
+  grad.addColorStop(0,'#7b5cff');
+  grad.addColorStop(1,'#2fd6c8');
+  wctx.fillStyle = grad;
+  const now = performance.now()/1000;
+  const bw = W / BARS;
+  for(let i=0;i<BARS;i++){
+    const b = bars[i];
+    const target = waveOn
+      ? 0.25 + 0.75 * Math.abs(Math.sin(now*b.sp + b.ph)) * (0.6 + 0.4*Math.sin(now*0.7 + i*0.35))
+      : 0.06;
+    b.a += (target - b.a) * (waveOn ? 0.25 : 0.08);
+    const h = Math.max(2, b.a * H * 0.85);
+    wctx.fillRect(i*bw + bw*0.18, H - h, bw*0.64, h);
+  }
+})();
 
 loadTracks();
 </script>
