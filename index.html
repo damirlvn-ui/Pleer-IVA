@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
 <title>Мой плеер</title>
 <style>
   :root { color-scheme: dark; }
@@ -86,32 +88,35 @@ const vol = document.getElementById('vol');
 const tabAll = document.getElementById('tabAll');
 const tabFav = document.getElementById('tabFav');
 
-let tracks = [];   // все аудиофайлы
-let shown = [];    // индексы треков, видимых в текущей вкладке
-let current = -1;  // индекс играющего трека
+let tracks = [];
+let shown = [];
+let current = -1;
 let favTab = false;
 let unlocked = false;
 let seeking = false;
+let playToken = 0;
 let favs = new Set(JSON.parse(localStorage.getItem('favs') || '[]'));
 
-const hrefCache = new Map();  // path -> {href, t}
-const blobCache = new Map();  // path -> blobUrl (последние 4 трека)
+const hrefCache = new Map();
+const blobCache = new Map(); // последние 4 трека в памяти
 
 function saveFavs(){ localStorage.setItem('favs', JSON.stringify(Array.from(favs))); }
 function fmt(t){ if(!isFinite(t)||t<0) t=0; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
 function setHint(msg, err){ hint.textContent = msg; hint.classList.toggle('err', !!err); }
 function isRealSrc(){ return !!audio.src && !audio.src.startsWith('data:'); }
 
+/* Все запросы к Диску идут БЕЗ Referer — иначе Яндекс отдаёт 403 (защита от хотлинка). */
+const FETCH_OPTS = { referrerPolicy: 'no-referrer' };
+
 /* ---------- Разблокировка звука на iOS ---------- */
 function unlock(){
   if(unlocked) return Promise.resolve();
-  // играем крошечный беззвучный wav НЕ приглушённо: так Safari надёжно даёт разрешение
   audio.src = SILENT;
   const p = audio.play();
   if(!p) { unlocked = true; return Promise.resolve(); }
   return p.then(function(){
     audio.pause(); audio.currentTime = 0; unlocked = true;
-  }).catch(function(){ /* жест не принят — попробуем при следующем касании */ });
+  }).catch(function(){ /* не приняли жест — попробуем при следующем касании */ });
 }
 ['touchend','click','keydown'].forEach(function(ev){
   document.addEventListener(ev, unlock, {passive:true});
@@ -125,7 +130,7 @@ async function loadTracks(){
     while(true){
       const url = 'https://cloud-api.yandex.net/v1/disk/public/resources?public_key='
         + encodeURIComponent(PUBLIC_URL) + '&limit=200&offset=' + offset;
-      const r = await fetch(url);
+      const r = await fetch(url, FETCH_OPTS);
       if(!r.ok) throw new Error('сервер вернул ' + r.status);
       const d = await r.json();
       const emb = d._embedded;
@@ -150,7 +155,7 @@ async function getHref(item){
   if(cached && Date.now() - cached.t < 3600000) return cached.href;
   const url = 'https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key='
     + encodeURIComponent(PUBLIC_URL) + '&path=' + encodeURIComponent(item.path);
-  const r = await fetch(url);
+  const r = await fetch(url, FETCH_OPTS);
   if(!r.ok) throw new Error('не удалось получить ссылку (' + r.status + ')');
   const d = await r.json();
   if(!d.href) throw new Error('Диск не вернул ссылку');
@@ -200,8 +205,6 @@ function updateBar(){
 }
 
 /* ---------- Проигрывание ---------- */
-let playToken = 0; // защита от гонки: быстрое переключение треков
-
 function rememberBlob(path, url){
   if(blobCache.has(path)) return;
   blobCache.set(path, url);
@@ -217,12 +220,15 @@ async function setSrcFromBlob(item, onProgress){
   const cached = blobCache.get(item.path);
   if(cached){ audio.src = cached; return; }
   const href = await getHref(item);
-  const r = await fetch(href);
+  const r = await fetch(href, FETCH_OPTS);
   if(!r.ok) throw new Error('HTTP ' + r.status);
+  const type = r.headers.get('content-type') || 'audio/mpeg';
   const total = Number(r.headers.get('content-length')) || 0;
   const reader = r.body ? r.body.getReader() : null;
-  if(!reader){ // старые браузеры без потоков — читаем целиком
-    audio.src = URL.createObjectURL(await r.blob());
+  if(!reader){
+    const blobUrl = URL.createObjectURL(await r.blob());
+    rememberBlob(item.path, blobUrl);
+    audio.src = blobUrl;
     return;
   }
   const chunks = [];
@@ -234,7 +240,7 @@ async function setSrcFromBlob(item, onProgress){
     loaded += part.value.length;
     if(total) onProgress(loaded, total);
   }
-  const blobUrl = URL.createObjectURL(new Blob(chunks, {type: r.headers.get('content-type') || 'audio/mpeg'}));
+  const blobUrl = URL.createObjectURL(new Blob(chunks, {type: type}));
   rememberBlob(item.path, blobUrl);
   audio.src = blobUrl;
 }
@@ -246,11 +252,9 @@ async function playTrack(i){
   current = i;
   render(); updateBar();
   nowTitle.textContent = '\u266a ' + t.name;
-  setHint('Разблокирую звук…');
   await unlock();
-  if(myToken !== playToken) return; // уже выбрали другой трек
+  if(myToken !== playToken) return;
   try{
-    audio.muted = false;
     setHint('Скачиваю трек…');
     await setSrcFromBlob(t, function(loaded, total){
       setHint('Скачиваю трек… ' + Math.round(loaded/total*100) + '%');
@@ -293,7 +297,7 @@ btnFav.addEventListener('click', function(){
 });
 audio.addEventListener('ended', function(){ step(1); });
 audio.addEventListener('error', function(){
-  if(isRealSrc() && !audio.error.message.match(/interrupted/i)) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
+  if(isRealSrc()) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
 });
 
 /* ---------- Полоса прогресса и громкость ---------- */
