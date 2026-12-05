@@ -94,7 +94,8 @@ let unlocked = false;
 let seeking = false;
 let favs = new Set(JSON.parse(localStorage.getItem('favs') || '[]'));
 
-const hrefCache = new Map(); // path -> {href, t}
+const hrefCache = new Map();  // path -> {href, t}
+const blobCache = new Map();  // path -> blobUrl (последние 4 трека)
 
 function saveFavs(){ localStorage.setItem('favs', JSON.stringify(Array.from(favs))); }
 function fmt(t){ if(!isFinite(t)||t<0) t=0; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
@@ -104,15 +105,15 @@ function isRealSrc(){ return !!audio.src && !audio.src.startsWith('data:'); }
 /* ---------- Разблокировка звука на iOS ---------- */
 function unlock(){
   if(unlocked) return Promise.resolve();
-  audio.muted = true;
+  // играем крошечный беззвучный wav НЕ приглушённо: так Safari надёжно даёт разрешение
   audio.src = SILENT;
   const p = audio.play();
-  if(!p) return Promise.resolve();
+  if(!p) { unlocked = true; return Promise.resolve(); }
   return p.then(function(){
-    audio.pause(); audio.currentTime = 0; audio.muted = false; unlocked = true;
-  }).catch(function(){ audio.muted = false; });
+    audio.pause(); audio.currentTime = 0; unlocked = true;
+  }).catch(function(){ /* жест не принят — попробуем при следующем касании */ });
 }
-['touchend','mousedown','keydown'].forEach(function(ev){
+['touchend','click','keydown'].forEach(function(ev){
   document.addEventListener(ev, unlock, {passive:true});
 });
 
@@ -199,36 +200,66 @@ function updateBar(){
 }
 
 /* ---------- Проигрывание ---------- */
-let blobUrl = null;
-async function setSrcFromHref(href){
-  if(blobUrl){ URL.revokeObjectURL(blobUrl); blobUrl = null; }
-  try{
-    const r = await fetch(href);
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    blobUrl = URL.createObjectURL(await r.blob());
-    audio.src = blobUrl;
-  }catch(e){
-    audio.src = href;
+let playToken = 0; // защита от гонки: быстрое переключение треков
+
+function rememberBlob(path, url){
+  if(blobCache.has(path)) return;
+  blobCache.set(path, url);
+  while(blobCache.size > 4){
+    const oldest = blobCache.keys().next().value;
+    const u = blobCache.get(oldest);
+    URL.revokeObjectURL(u);
+    blobCache.delete(oldest);
   }
+}
+
+async function setSrcFromBlob(item, onProgress){
+  const cached = blobCache.get(item.path);
+  if(cached){ audio.src = cached; return; }
+  const href = await getHref(item);
+  const r = await fetch(href);
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  const total = Number(r.headers.get('content-length')) || 0;
+  const reader = r.body ? r.body.getReader() : null;
+  if(!reader){ // старые браузеры без потоков — читаем целиком
+    audio.src = URL.createObjectURL(await r.blob());
+    return;
+  }
+  const chunks = [];
+  let loaded = 0;
+  while(true){
+    const part = await reader.read();
+    if(part.done) break;
+    chunks.push(part.value);
+    loaded += part.value.length;
+    if(total) onProgress(loaded, total);
+  }
+  const blobUrl = URL.createObjectURL(new Blob(chunks, {type: r.headers.get('content-type') || 'audio/mpeg'}));
+  rememberBlob(item.path, blobUrl);
+  audio.src = blobUrl;
 }
 
 async function playTrack(i){
   const t = tracks[i];
   if(!t) return;
+  const myToken = ++playToken;
   current = i;
   render(); updateBar();
   nowTitle.textContent = '\u266a ' + t.name;
-  setHint('Получаю ссылку…');
+  setHint('Разблокирую звук…');
+  await unlock();
+  if(myToken !== playToken) return; // уже выбрали другой трек
   try{
-    const hrefP = getHref(t);
-    await unlock();
-    const href = await hrefP;
     audio.muted = false;
     setHint('Скачиваю трек…');
-    await setSrcFromHref(href);
+    await setSrcFromBlob(t, function(loaded, total){
+      setHint('Скачиваю трек… ' + Math.round(loaded/total*100) + '%');
+    });
+    if(myToken !== playToken) return;
     await audio.play();
     setHint('');
   }catch(e){
+    if(myToken !== playToken) return;
     if(e && e.name === 'NotAllowedError'){
       setHint('Браузер заблокировал автозапуск — нажмите ▶ ещё раз', true);
     } else {
@@ -248,8 +279,8 @@ btnPlay.addEventListener('click', async function(){
   if(current < 0){ if(shown.length) playTrack(shown[0]); return; }
   if(!audio.paused){ audio.pause(); return; }
   if(isRealSrc()){
-    try{ await audio.play(); }
-    catch(e){ setHint('Нажмите \u25b6 ещё раз', true); }
+    try{ await audio.play(); setHint(''); }
+    catch(e){ setHint('Нажмите ▶ ещё раз', true); }
   } else {
     playTrack(current);
   }
@@ -262,7 +293,7 @@ btnFav.addEventListener('click', function(){
 });
 audio.addEventListener('ended', function(){ step(1); });
 audio.addEventListener('error', function(){
-  if(isRealSrc()) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
+  if(isRealSrc() && !audio.error.message.match(/interrupted/i)) setHint('Не удалось воспроизвести трек — попробуйте другой или обновите страницу', true);
 });
 
 /* ---------- Полоса прогресса и громкость ---------- */
